@@ -1,0 +1,57 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{66C2E5C0-6FEF-4D7F-938A-4326CB2BD8E2}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Multimon.Core", "src\Multimon.Core\Multimon.Core.csproj", "{1D32B9E3-37EA-47A5-91B7-64C4C3141ED9}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Multimon.Platform.Windows", "src\Multimon.Platform.Windows\Multimon.Platform.Windows.csproj", "{76890B1B-9B4C-4657-BDE3-1013836F0DE8}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Multimon.Cli", "src\Multimon.Cli\Multimon.Cli.csproj", "{B658D67E-1CB5-42B1-A1EA-00B8D16CA378}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Multimon.Tray", "src\Multimon.Tray\Multimon.Tray.csproj", "{40386FB2-6A6F-4CBA-82E4-A487AE141ED4}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{BC2B153D-8155-4815-A84C-6FA38C22F82A}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Multimon.Core.Tests", "tests\Multimon.Core.Tests\Multimon.Core.Tests.csproj", "{F6255A5E-9078-4B9F-BAC7-7749FB8AFB37}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{1D32B9E3-37EA-47A5-91B7-64C4C3141ED9}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{1D32B9E3-37EA-47A5-91B7-64C4C3141ED9}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{1D32B9E3-37EA-47A5-91B7-64C4C3141ED9}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{1D32B9E3-37EA-47A5-91B7-64C4C3141ED9}.Release|Any CPU.Build.0 = Release|Any CPU
+		{76890B1B-9B4C-4657-BDE3-1013836F0DE8}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{76890B1B-9B4C-4657-BDE3-1013836F0DE8}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{76890B1B-9B4C-4657-BDE3-1013836F0DE8}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{76890B1B-9B4C-4657-BDE3-1013836F0DE8}.Release|Any CPU.Build.0 = Release|Any CPU
+		{B658D67E-1CB5-42B1-A1EA-00B8D16CA378}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B658D67E-1CB5-42B1-A1EA-00B8D16CA378}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B658D67E-1CB5-42B1-A1EA-00B8D16CA378}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B658D67E-1CB5-42B1-A1EA-00B8D16CA378}.Release|Any CPU.Build.0 = Release|Any CPU
+		{40386FB2-6A6F-4CBA-82E4-A487AE141ED4}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{40386FB2-6A6F-4CBA-82E4-A487AE141ED4}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{40386FB2-6A6F-4CBA-82E4-A487AE141ED4}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{40386FB2-6A6F-4CBA-82E4-A487AE141ED4}.Release|Any CPU.Build.0 = Release|Any CPU
+		{F6255A5E-9078-4B9F-BAC7-7749FB8AFB37}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{F6255A5E-9078-4B9F-BAC7-7749FB8AFB37}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{F6255A5E-9078-4B9F-BAC7-7749FB8AFB37}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{F6255A5E-9078-4B9F-BAC7-7749FB8AFB37}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(NestedProjects) = preSolution
+		{1D32B9E3-37EA-47A5-91B7-64C4C3141ED9} = {66C2E5C0-6FEF-4D7F-938A-4326CB2BD8E2}
+		{76890B1B-9B4C-4657-BDE3-1013836F0DE8} = {66C2E5C0-6FEF-4D7F-938A-4326CB2BD8E2}
+		{B658D67E-1CB5-42B1-A1EA-00B8D16CA378} = {66C2E5C0-6FEF-4D7F-938A-4326CB2BD8E2}
+		{40386FB2-6A6F-4CBA-82E4-A487AE141ED4} = {66C2E5C0-6FEF-4D7F-938A-4326CB2BD8E2}
+		{F6255A5E-9078-4B9F-BAC7-7749FB8AFB37} = {BC2B153D-8155-4815-A84C-6FA38C22F82A}
+	EndGlobalSection
+EndGlobal
