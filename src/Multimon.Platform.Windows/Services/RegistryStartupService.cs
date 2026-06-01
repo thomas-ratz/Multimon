@@ -32,7 +32,9 @@ public sealed class RegistryStartupService(string valueName = "Multimon") : ISta
         {
             var exePath = Environment.ProcessPath;
             if (!string.IsNullOrEmpty(exePath))
-                key.SetValue(_valueName, $"\"{exePath}\"");
+                // --tray: at sign-in the app starts hidden in the tray (hotkeys live, no
+                // window). A manual launch has no flag and opens the main window.
+                key.SetValue(_valueName, $"\"{exePath}\" --tray");
         }
         else if (key.GetValue(_valueName) is not null)
         {

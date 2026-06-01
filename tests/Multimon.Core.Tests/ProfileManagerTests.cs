@@ -84,6 +84,34 @@ public class ProfileManagerTests
     }
 
     [Fact]
+    public void SetHotkey_ReassigningCombo_ClearsItFromOtherProfile()
+    {
+        var store = new FakeProfileStore();
+        var combo = new Hotkey(true, true, false, false, "1");
+        store.Save(new Profile { Name = "A", Display = new DisplaySetup(), Hotkey = combo });
+        store.Save(new Profile { Name = "B", Display = new DisplaySetup() });
+        var manager = new ProfileManager(store, new FakeDisplayService());
+
+        manager.SetHotkey("B", combo);
+
+        Assert.Null(store.Load("A")!.Hotkey);                 // taken away from A
+        Assert.Equal(combo, store.Load("B")!.Hotkey);         // now owned by B
+    }
+
+    [Fact]
+    public void SetHotkey_SameProfileSameCombo_Keeps()
+    {
+        var store = new FakeProfileStore();
+        var combo = new Hotkey(false, true, false, false, "F5");
+        store.Save(new Profile { Name = "A", Display = new DisplaySetup(), Hotkey = combo });
+        var manager = new ProfileManager(store, new FakeDisplayService());
+
+        manager.SetHotkey("A", combo);
+
+        Assert.Equal(combo, store.Load("A")!.Hotkey);
+    }
+
+    [Fact]
     public void Delete_RemovesProfile()
     {
         var store = new FakeProfileStore();

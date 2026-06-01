@@ -352,6 +352,15 @@ internal struct DisplayConfigSourceDeviceName
 }
 
 [StructLayout(LayoutKind.Sequential)]
+internal struct DisplayConfigTargetPreferredMode
+{
+    public DisplayConfigDeviceInfoHeader header;
+    public uint width;
+    public uint height;
+    public DisplayConfigTargetMode targetMode;
+}
+
+[StructLayout(LayoutKind.Sequential)]
 internal struct DisplayConfigGetAdvancedColorInfo
 {
     public DisplayConfigDeviceInfoHeader header;
@@ -415,6 +424,9 @@ internal static class CcdInterop
     public static extern int DisplayConfigGetDeviceInfo(ref DisplayConfigGetAdvancedColorInfo info);
 
     [DllImport("user32.dll")]
+    public static extern int DisplayConfigGetDeviceInfo(ref DisplayConfigTargetPreferredMode mode);
+
+    [DllImport("user32.dll")]
     public static extern int DisplayConfigSetDeviceInfo(ref DisplayConfigSetAdvancedColorState state);
 
     /// <summary>Queries whether HDR (advanced color) is supported and currently enabled for a target.</summary>
@@ -450,6 +462,28 @@ internal static class CcdInterop
             value = enable ? 1u : 0u,
         };
         return DisplayConfigSetDeviceInfo(ref state) == ERROR_SUCCESS;
+    }
+
+    /// <summary>
+    /// Queries a target's preferred (native) mode. Returns null when no monitor is attached to
+    /// the output, which is how we tell a genuinely-connected-but-off display from an empty port.
+    /// </summary>
+    public static (uint Width, uint Height, DisplayConfigVideoSignalInfo Signal)? GetTargetPreferredMode(
+        LUID adapterId, uint targetId)
+    {
+        var mode = new DisplayConfigTargetPreferredMode
+        {
+            header =
+            {
+                size = (uint)Marshal.SizeOf<DisplayConfigTargetPreferredMode>(),
+                adapterId = adapterId,
+                id = targetId,
+                type = DisplayConfigDeviceInfoType.GetTargetPreferredMode,
+            },
+        };
+        if (DisplayConfigGetDeviceInfo(ref mode) != ERROR_SUCCESS)
+            return null;
+        return (mode.width, mode.height, mode.targetMode.targetVideoSignalInfo);
     }
 
     /// <summary>Resolves the GDI device name (e.g. \\.\DISPLAY1) for a source, or null.</summary>

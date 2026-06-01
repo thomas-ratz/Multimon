@@ -19,7 +19,7 @@ public sealed class WindowsAudioDeviceService : IAudioDeviceService
             var defaultId = GetDefaultId(enumerator);
 
             var devices = new List<AudioDevice>();
-            if (enumerator.EnumAudioEndpoints(EDataFlow.Render, CoreAudio.DeviceStateActive, out var collection) != 0)
+            if (enumerator.EnumAudioEndpoints(EDataFlow.Render, CoreAudio.DeviceStateSelectable, out var collection) != 0)
                 return devices;
 
             try
@@ -32,11 +32,13 @@ public sealed class WindowsAudioDeviceService : IAudioDeviceService
                     try
                     {
                         device.GetId(out var id);
+                        var active = device.GetState(out var state) == 0 && (state & CoreAudio.DeviceStateActive) != 0;
                         devices.Add(new AudioDevice
                         {
                             Id = id,
                             Name = GetFriendlyName(device) ?? id,
                             IsDefault = id == defaultId,
+                            IsActive = active,
                         });
                     }
                     finally
@@ -50,7 +52,11 @@ public sealed class WindowsAudioDeviceService : IAudioDeviceService
                 Marshal.ReleaseComObject(collection);
             }
 
-            return devices;
+            // Live devices first, off ones at the bottom.
+            return devices
+                .OrderByDescending(d => d.IsActive)
+                .ThenBy(d => d.Name, StringComparer.OrdinalIgnoreCase)
+                .ToList();
         }
         finally
         {

@@ -28,8 +28,136 @@ public sealed class WindowsDisplayProfileService(Action<string>? trace = null) :
         if (!TryQuery(activeOnly: true, out var paths, out var modes, out var extras))
             throw new InvalidOperationException("Failed to query the current display configuration.");
 
-        return DisplaySetupMapper.ToDto(paths, modes, extras);
+        var setup = DisplaySetupMapper.ToDto(paths, modes, extras);
+        AppendInactiveDisplays(setup, paths);
+        return setup;
     }
+
+    /// <summary>
+    /// Adds displays that are physically connected but currently off (for example, turned off
+    /// by another profile) to the captured setup as disabled entries, so a profile knows about
+    /// every connected monitor rather than only the ones lit at capture time. Each is given its
+    /// native (preferred) resolution and parked to the right of the active desktop; the user can
+    /// then enable and place it in the editor. Off displays are dropped on apply (they stay off)
+    /// unless the profile enables them.
+    /// </summary>
+    private static void AppendInactiveDisplays(DisplaySetup setup, DisplayConfigPathInfo[] activePaths)
+    {
+        if (!TryQueryInternal(activeOnly: false, out var allPaths, out _, out _))
+            return;
+
+        var activeTargets = new HashSet<(uint, uint)>();
+        foreach (var p in activePaths)
+            activeTargets.Add((p.targetInfo.adapterId.LowPart, p.targetInfo.id));
+
+        // Park new off-displays to the right of everything currently on.
+        var nextX = setup.Modes
+            .Where(m => m.Source is not null)
+            .Select(m => m.Source!.PositionX + (int)m.Source!.Width)
+            .DefaultIfEmpty(0)
+            .Max();
+
+        var seen = new HashSet<(uint, uint)>();
+        foreach (var p in allPaths)
+        {
+            if (!p.targetInfo.targetAvailable)
+                continue;
+
+            var key = (p.targetInfo.adapterId.LowPart, p.targetInfo.id);
+            if (activeTargets.Contains(key) || !seen.Add(key))
+                continue;
+
+            // A target with no monitor attached has no preferred mode; skip empty ports.
+            if (CcdInterop.GetTargetPreferredMode(p.targetInfo.adapterId, p.targetInfo.id) is not { } mode)
+                continue;
+
+            MonitorExtraInfo extra;
+            try
+            {
+                extra = CcdInterop.GetMonitorAdditionalInfo(p.targetInfo.adapterId, p.targetInfo.id);
+            }
+            catch
+            {
+                extra = new MonitorExtraInfo { Valid = false };
+            }
+
+            var targetAdapter = new Luid { Low = p.targetInfo.adapterId.LowPart, High = p.targetInfo.adapterId.HighPart };
+            var sourceAdapter = new Luid { Low = p.sourceInfo.adapterId.LowPart, High = p.sourceInfo.adapterId.HighPart };
+
+            // Keep Modes and Monitors parallel: a target mode (carrying the EDID identity) then a
+            // source mode (carrying geometry), with a matching Monitors entry for each index.
+            var targetIdx = setup.Modes.Count;
+            setup.Modes.Add(new DisplayMode
+            {
+                InfoType = DisplayModeInfoType.Target,
+                Id = p.targetInfo.id,
+                AdapterId = targetAdapter,
+                Target = new TargetMode { VideoSignal = ToVideoSignal(mode.Signal) },
+            });
+            setup.Monitors.Add(new MonitorInfo
+            {
+                Valid = extra.Valid,
+                ManufactureId = extra.ManufactureId,
+                ProductCodeId = extra.ProductCodeId,
+                DevicePath = extra.DevicePath,
+                FriendlyName = extra.FriendlyName,
+            });
+
+            var sourceIdx = setup.Modes.Count;
+            setup.Modes.Add(new DisplayMode
+            {
+                InfoType = DisplayModeInfoType.Source,
+                Id = p.sourceInfo.id,
+                AdapterId = sourceAdapter,
+                Source = new SourceMode
+                {
+                    Width = mode.Width,
+                    Height = mode.Height,
+                    PixelFormat = DisplayPixelFormat.Bpp32,
+                    PositionX = nextX,
+                    PositionY = 0,
+                },
+            });
+            setup.Monitors.Add(new MonitorInfo { Valid = false });
+
+            setup.Paths.Add(new DisplayPath
+            {
+                Flags = p.flags,
+                Enabled = false,
+                Source = new PathSource
+                {
+                    AdapterId = sourceAdapter,
+                    Id = p.sourceInfo.id,
+                    ModeInfoIdx = (uint)sourceIdx,
+                },
+                Target = new PathTarget
+                {
+                    AdapterId = targetAdapter,
+                    Id = p.targetInfo.id,
+                    ModeInfoIdx = (uint)targetIdx,
+                    OutputTechnology = (DisplayVideoOutputTechnology)(uint)p.targetInfo.outputTechnology,
+                    Rotation = DisplayRotation.Identity,
+                    Scaling = DisplayScaling.Identity,
+                    RefreshRate = new Rational { Numerator = mode.Signal.vSyncFreq.numerator, Denominator = mode.Signal.vSyncFreq.denominator },
+                    ScanLineOrdering = DisplayScanLineOrdering.Progressive,
+                    TargetAvailable = true,
+                },
+            });
+
+            nextX += (int)mode.Width;
+        }
+    }
+
+    private static VideoSignalInfo ToVideoSignal(DisplayConfigVideoSignalInfo v) => new()
+    {
+        PixelRate = v.pixelRate,
+        HSyncFreq = new Rational { Numerator = v.hSyncFreq.numerator, Denominator = v.hSyncFreq.denominator },
+        VSyncFreq = new Rational { Numerator = v.vSyncFreq.numerator, Denominator = v.vSyncFreq.denominator },
+        ActiveSize = new Region2D { Cx = v.activeSize.cx, Cy = v.activeSize.cy },
+        TotalSize = new Region2D { Cx = v.totalSize.cx, Cy = v.totalSize.cy },
+        VideoStandard = (DisplayVideoSignalStandard)(uint)v.videoStandard,
+        ScanLineOrdering = (DisplayScanLineOrdering)(uint)v.ScanLineOrdering,
+    };
 
     public ApplyResult Apply(DisplaySetup setup)
     {

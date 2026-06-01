@@ -116,6 +116,12 @@ internal class PolicyConfigClientComObject;
 internal static class CoreAudio
 {
     public const int DeviceStateActive = 0x1;
+    public const int DeviceStateUnplugged = 0x8;
+
+    // Active plus unplugged: the latter covers endpoints that are present but off, such as a
+    // monitor's HDMI/DisplayPort audio while the monitor is turned off.
+    public const int DeviceStateSelectable = DeviceStateActive | DeviceStateUnplugged;
+
     public const int StgmRead = 0x0;
 
     public static readonly PropertyKey PkeyDeviceFriendlyName = new()

@@ -7,5 +7,12 @@ public sealed class AudioDevice
     public required string Name { get; init; }
     public bool IsDefault { get; init; }
 
-    public override string ToString() => Name;
+    /// <summary>
+    /// Whether the endpoint is currently live. False for a device that is present but off (for
+    /// example HDMI audio on a monitor that is currently turned off) — still selectable for a
+    /// profile, since applying the profile turns the display on and the endpoint becomes live.
+    /// </summary>
+    public bool IsActive { get; init; } = true;
+
+    public override string ToString() => IsActive ? Name : $"{Name}  (off)";
 }

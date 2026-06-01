@@ -1,24 +1,38 @@
+using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Shapes;
 using Multimon.Core;
 using Multimon.Core.Abstractions;
 using Multimon.Core.Models;
+using Multimon.Tray.Dialogs;
+using Wpf.Ui.Controls;
+using Button = System.Windows.Controls.Button;
+using TextBlock = System.Windows.Controls.TextBlock;
+using MessageBoxButton = System.Windows.MessageBoxButton;
+using MessageBoxResult = System.Windows.MessageBoxResult;
 
-namespace Multimon.Tray.Dialogs;
+namespace Multimon.Tray;
 
 /// <summary>
-/// Visual profile editor: pick a profile, see its monitors as Windows-style tiles, and drag
-/// them to rearrange. Edits are written back to the profile's display configuration on save.
+/// The main Multimon window: manage profiles, arrange displays, assign hotkeys and audio,
+/// and apply a profile (with the safe-apply countdown). Closing it hides to the tray; the
+/// app keeps running. Replaces the former modal profile editor.
 /// </summary>
-public partial class ProfileEditorWindow : Window
+public partial class MainWindow : FluentWindow
 {
     private const double CanvasPadding = 24;
+    private const double SnapDevicePixels = 10;
 
     private static readonly Brush TileBrush = new SolidColorBrush(Color.FromRgb(0x3A, 0x3A, 0x3D));
-    private static readonly Brush SelectedBrush = new SolidColorBrush(Color.FromRgb(0x3D, 0x9B, 0xE9));
     private static readonly Brush TileBorder = new SolidColorBrush(Color.FromRgb(0x66, 0x66, 0x66));
+
+    /// <summary>The PC accent colour (falls back to a blue if the resource is unavailable).</summary>
+    private static Brush SelectedBrush =>
+        Application.Current?.TryFindResource("AccentFillColorDefaultBrush") as Brush
+        ?? new SolidColorBrush(Color.FromRgb(0x3D, 0x9B, 0xE9));
 
     private const string NoAudioChange = "(Don't change audio)";
     private const string HdrNoChange = "Don't change";
@@ -30,6 +44,8 @@ public partial class ProfileEditorWindow : Window
     private readonly IDisplayModeService _modeService;
     private readonly IAudioDeviceService _audioService;
     private readonly IDisplayHdrService _hdrService;
+    private readonly DisplaySwitcher _switcher;
+    private readonly HotkeyCoordinator _hotkeys;
     private readonly Dictionary<MonitorTile, Border> _borders = [];
 
     private List<MonitorTile> _tiles = [];
@@ -43,44 +59,121 @@ public partial class ProfileEditorWindow : Window
     private Border? _dragBorder;
     private Point _dragStart;
     private Point _dragOrigin;
+    private bool _suppressListEvent;
     private bool _suppressResolutionEvent;
     private bool _suppressRefreshEvent;
     private bool _suppressEnabledEvent;
     private bool _suppressAudioEvent;
     private bool _suppressHdrEvent;
+    private bool _suppressPositionEvent;
+    private bool _capturingHotkey;
     private List<ScreenMode> _selectedModes = [];
 
-    public ProfileEditorWindow(
+    /// <summary>When true, an actual close is allowed (app exit). Otherwise close hides to tray.</summary>
+    public bool ForceClose { get; set; }
+
+    public MainWindow(
         ProfileManager manager,
         IDisplayModeService modeService,
         IAudioDeviceService audioService,
-        IDisplayHdrService hdrService)
+        IDisplayHdrService hdrService,
+        DisplaySwitcher switcher,
+        HotkeyCoordinator hotkeys)
     {
         InitializeComponent();
         _manager = manager;
         _modeService = modeService;
         _audioService = audioService;
         _hdrService = hdrService;
+        _switcher = switcher;
+        _hotkeys = hotkeys;
+
+        _switcher.Applied += OnAppliedExternally;
         LoadProfileList();
     }
 
-    private void LoadProfileList(string? select = null)
+    /// <summary>Reloads profiles and active markers; call before re-showing the window.</summary>
+    public void RefreshForShow()
     {
-        var names = _manager.GetProfiles().Select(p => p.Name).ToList();
-        ProfileList.ItemsSource = names;
-        if (select is not null && names.Contains(select))
-            ProfileList.SelectedItem = select;
-        else if (names.Count > 0)
-            ProfileList.SelectedIndex = 0;
-        else
-            ClearEditor();
+        var current = SelectedName();
+        LoadProfileList(current);
     }
 
-    // ---- profile selection -------------------------------------------------
+    private void OnAppliedExternally()
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.Invoke(RefreshActiveMarkers);
+            return;
+        }
+        RefreshActiveMarkers();
+    }
+
+    protected override void OnClosing(CancelEventArgs e)
+    {
+        if (!ForceClose)
+        {
+            e.Cancel = true;
+            Hide();
+        }
+        base.OnClosing(e);
+    }
+
+    // ---- profile list ------------------------------------------------------
+
+    private void LoadProfileList(string? select = null)
+    {
+        var active = _switcher.ComputeActive();
+        var rows = _manager.GetProfiles()
+            .Select(p => new ProfileRow
+            {
+                Name = p.Name,
+                HotkeyText = p.Hotkey?.ToString(),
+                IsActive = string.Equals(p.Name, active, StringComparison.OrdinalIgnoreCase),
+            })
+            .ToList();
+
+        _suppressListEvent = true;
+        ProfileList.ItemsSource = rows;
+        if (rows.Count > 0)
+        {
+            var match = select is null ? null : rows.FirstOrDefault(r => r.Name == select);
+            ProfileList.SelectedItem = match ?? rows[0];
+        }
+        _suppressListEvent = false;
+
+        EmptyState.Visibility = rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        if (rows.Count == 0)
+            ClearEditor();
+        else
+            LoadSelectedProfile();
+    }
+
+    private void RefreshActiveMarkers()
+    {
+        var active = _switcher.ComputeActive();
+        if (ProfileList.ItemsSource is not IEnumerable<ProfileRow> rows)
+            return;
+        foreach (var row in rows)
+            row.IsActive = string.Equals(row.Name, active, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private string? SelectedName() => (ProfileList.SelectedItem as ProfileRow)?.Name;
 
     private void ProfileList_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (ProfileList.SelectedItem is not string name)
+        if (_suppressListEvent)
+            return;
+        if (_capturingHotkey)
+            CancelHotkeyCapture();
+        LoadSelectedProfile();
+    }
+
+    private void LoadSelectedProfile()
+    {
+        var name = SelectedName();
+        if (name is null)
         {
             ClearEditor();
             return;
@@ -96,7 +189,14 @@ public partial class ProfileEditorWindow : Window
         _profileName = name;
         _tiles = DisplayArrangement.FromSetup(profile.Display);
         _selected = null;
+
+        ApplyButton.IsEnabled = true;
+        RenameButton.IsEnabled = true;
+        DeleteButton.IsEnabled = true;
+        HotkeyRecordButton.IsEnabled = true;
         SaveButton.IsEnabled = _tiles.Count > 0;
+
+        UpdateHotkeyDisplay(profile.Hotkey);
         RenderArrangement();
         UpdateProperties(null);
         PopulateAudio(profile);
@@ -109,13 +209,155 @@ public partial class ProfileEditorWindow : Window
         _selected = null;
         _borders.Clear();
         ArrangeCanvas.Children.Clear();
+
+        ApplyButton.IsEnabled = false;
+        RenameButton.IsEnabled = false;
+        DeleteButton.IsEnabled = false;
+        HotkeyRecordButton.IsEnabled = false;
+        HotkeyClearButton.IsEnabled = false;
         SaveButton.IsEnabled = false;
+        UpdateHotkeyDisplay(null);
         UpdateProperties(null);
 
         _suppressAudioEvent = true;
         ProfileAudio.Items.Clear();
         ProfileAudio.IsEnabled = false;
         _suppressAudioEvent = false;
+    }
+
+    // ---- apply -------------------------------------------------------------
+
+    private void Apply_Click(object sender, RoutedEventArgs e)
+    {
+        if (_profileName is null)
+            return;
+        _switcher.Apply(_profileName);
+        RefreshActiveMarkers();
+    }
+
+    // ---- hotkeys -----------------------------------------------------------
+
+    private void UpdateHotkeyDisplay(Hotkey? hotkey)
+    {
+        HotkeyText.Text = hotkey?.ToString() ?? "—";
+        HotkeyClearButton.IsEnabled = hotkey is not null;
+    }
+
+    private void RecordHotkey_Click(object sender, RoutedEventArgs e)
+    {
+        if (_profileName is null || _capturingHotkey)
+            return;
+        BeginHotkeyCapture();
+    }
+
+    private void BeginHotkeyCapture()
+    {
+        _capturingHotkey = true;
+        // Pause the global hotkeys so the combo we record can't fire (and apply) an existing
+        // binding, and so the keys reach this window instead of being swallowed by RegisterHotKey.
+        _hotkeys.Suspend();
+        HotkeyText.Text = "Listening for input…  (Esc to cancel)";
+        HotkeyRecordButton.Content = "Listening…";
+        HotkeyRecordButton.IsEnabled = false;
+        HotkeyClearButton.IsEnabled = false;
+        Keyboard.Focus(this);
+    }
+
+    private void CancelHotkeyCapture()
+    {
+        if (!_capturingHotkey)
+            return;
+        _capturingHotkey = false;
+        _hotkeys.Resume();
+        HotkeyRecordButton.Content = "Set";
+        HotkeyRecordButton.IsEnabled = _profileName is not null;
+        UpdateHotkeyDisplay(_profileName is null ? null : _manager.GetProfile(_profileName)?.Hotkey);
+    }
+
+    private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (!_capturingHotkey)
+            return;
+
+        // Alt-combos arrive as Key.System with the real key in SystemKey.
+        var key = e.Key == Key.System ? e.SystemKey : e.Key;
+
+        if (key == Key.Escape)
+        {
+            e.Handled = true;
+            CancelHotkeyCapture();
+            return;
+        }
+
+        if (IsModifier(key))
+        {
+            e.Handled = true;   // keep waiting for the non-modifier key
+            return;
+        }
+
+        e.Handled = true;
+
+        var mods = Keyboard.Modifiers;
+        var ctrl = mods.HasFlag(ModifierKeys.Control);
+        var alt = mods.HasFlag(ModifierKeys.Alt);
+        var shift = mods.HasFlag(ModifierKeys.Shift);
+        var win = mods.HasFlag(ModifierKeys.Windows);
+
+        if (!ctrl && !alt && !shift && !win)
+        {
+            HotkeyText.Text = "Add a modifier (Ctrl / Alt / Shift / Win)…";
+            return;
+        }
+
+        var hotkey = new Hotkey(ctrl, alt, shift, win, KeyToToken(key));
+        _capturingHotkey = false;
+        HotkeyRecordButton.Content = "Set";
+        HotkeyRecordButton.IsEnabled = true;
+        ApplyHotkeyChange(hotkey);   // saves, then Refresh re-registers (resuming the listener)
+    }
+
+    private void ClearHotkey_Click(object sender, RoutedEventArgs e)
+    {
+        if (_capturingHotkey)
+            CancelHotkeyCapture();
+        if (_profileName is not null)
+            ApplyHotkeyChange(null);
+    }
+
+    private void ApplyHotkeyChange(Hotkey? hotkey)
+    {
+        if (_profileName is null)
+            return;
+
+        _manager.SetHotkey(_profileName, hotkey);
+        _hotkeys.Refresh();
+        UpdateHotkeyDisplay(hotkey);
+        SyncHotkeyRows();
+    }
+
+    /// <summary>Refreshes every row's hotkey label from storage (a reassignment can clear another).</summary>
+    private void SyncHotkeyRows()
+    {
+        if (ProfileList.ItemsSource is not IEnumerable<ProfileRow> rows)
+            return;
+        foreach (var row in rows)
+            row.HotkeyText = _manager.GetProfile(row.Name)?.Hotkey?.ToString();
+    }
+
+    private static bool IsModifier(Key key) => key is
+        Key.LeftCtrl or Key.RightCtrl or
+        Key.LeftAlt or Key.RightAlt or
+        Key.LeftShift or Key.RightShift or
+        Key.LWin or Key.RWin or
+        Key.System;
+
+    private static string KeyToToken(Key key)
+    {
+        if (key is >= Key.D0 and <= Key.D9)
+            return ((char)('0' + (key - Key.D0))).ToString();
+        if (key is >= Key.NumPad0 and <= Key.NumPad9)
+            return ((char)('0' + (key - Key.NumPad0))).ToString();
+        return key.ToString();
     }
 
     // ---- audio -------------------------------------------------------------
@@ -261,11 +503,15 @@ public partial class ProfileEditorWindow : Window
         var p = e.GetPosition(ArrangeCanvas);
         var left = _dragOrigin.X + (p.X - _dragStart.X);
         var top = _dragOrigin.Y + (p.Y - _dragStart.Y);
-        Canvas.SetLeft(_dragBorder, left);
-        Canvas.SetTop(_dragBorder, top);
 
-        _selected.X = (int)Math.Round((left - _offsetX) / _scale);
-        _selected.Y = (int)Math.Round((top - _offsetY) / _scale);
+        var vx = (int)Math.Round((left - _offsetX) / _scale);
+        var vy = (int)Math.Round((top - _offsetY) / _scale);
+        (vx, vy) = SnapToNeighbours(_selected, vx, vy);
+
+        _selected.X = vx;
+        _selected.Y = vy;
+        Canvas.SetLeft(_dragBorder, (vx * _scale) + _offsetX);
+        Canvas.SetTop(_dragBorder, (vy * _scale) + _offsetY);
         UpdateProperties(_selected);
     }
 
@@ -273,6 +519,34 @@ public partial class ProfileEditorWindow : Window
     {
         _dragBorder?.ReleaseMouseCapture();
         _dragBorder = null;
+    }
+
+    /// <summary>Snaps the moving tile's edges to nearby neighbours so layouts line up cleanly.</summary>
+    private (int X, int Y) SnapToNeighbours(MonitorTile moving, int x, int y)
+    {
+        var threshold = SnapDevicePixels / _scale;
+        var w = moving.Width;
+        var h = moving.Height;
+
+        foreach (var other in _tiles)
+        {
+            if (other == moving)
+                continue;
+
+            // Horizontal: align left edges, align right edges, or abut left/right.
+            if (Math.Abs(x - other.X) <= threshold) x = other.X;
+            else if (Math.Abs((x + w) - (other.X + other.Width)) <= threshold) x = other.X + other.Width - w;
+            else if (Math.Abs(x - (other.X + other.Width)) <= threshold) x = other.X + other.Width;
+            else if (Math.Abs((x + w) - other.X) <= threshold) x = other.X - w;
+
+            // Vertical: align top edges, align bottom edges, or abut top/bottom.
+            if (Math.Abs(y - other.Y) <= threshold) y = other.Y;
+            else if (Math.Abs((y + h) - (other.Y + other.Height)) <= threshold) y = other.Y + other.Height - h;
+            else if (Math.Abs(y - (other.Y + other.Height)) <= threshold) y = other.Y + other.Height;
+            else if (Math.Abs((y + h) - other.Y) <= threshold) y = other.Y - h;
+        }
+
+        return (x, y);
     }
 
     private void Select(MonitorTile tile)
@@ -297,23 +571,43 @@ public partial class ProfileEditorWindow : Window
         PropEnabled.IsChecked = tile?.Enabled ?? false;
         _suppressEnabledEvent = false;
 
+        _suppressPositionEvent = true;
+        PropX.Value = tile?.X ?? 0;
+        PropY.Value = tile?.Y ?? 0;
+        _suppressPositionEvent = false;
+
         if (tile is null)
         {
             PropName.Text = "—";
-            PropPosition.Text = "—";
-            PropPrimary.Text = "—";
+            PropX.IsEnabled = false;
+            PropY.IsEnabled = false;
             PrimaryButton.IsEnabled = false;
             PopulateModes(null);
             PopulateHdr(null);
             return;
         }
 
-        PropName.Text = tile.Name;
-        PropPosition.Text = $"{tile.X}, {tile.Y}";
-        PropPrimary.Text = tile.IsPrimary ? "Yes" : "No";
+        PropName.Text = tile.Name + (tile.IsPrimary ? "  (primary)" : string.Empty);
+        PropX.IsEnabled = true;
+        PropY.IsEnabled = true;
         PrimaryButton.IsEnabled = tile.Enabled && !tile.IsPrimary;
         PopulateModes(tile);
         PopulateHdr(tile);
+    }
+
+    private void Position_ValueChanged(object sender, RoutedEventArgs e)
+    {
+        if (_suppressPositionEvent || _selected is null)
+            return;
+
+        _selected.X = (int)(PropX.Value ?? _selected.X);
+        _selected.Y = (int)(PropY.Value ?? _selected.Y);
+
+        if (_borders.TryGetValue(_selected, out var border))
+        {
+            Canvas.SetLeft(border, (_selected.X * _scale) + _offsetX);
+            Canvas.SetTop(border, (_selected.Y * _scale) + _offsetY);
+        }
     }
 
     private void PopulateHdr(MonitorTile? tile)
@@ -385,7 +679,7 @@ public partial class ProfileEditorWindow : Window
             _suppressEnabledEvent = true;
             PropEnabled.IsChecked = true;
             _suppressEnabledEvent = false;
-            MessageBox.Show(this, "A profile must keep at least one display on.", "Multimon",
+            System.Windows.MessageBox.Show(this, "A profile must keep at least one display on.", "Multimon",
                 MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
@@ -515,8 +809,8 @@ public partial class ProfileEditorWindow : Window
             UpdateProperties(null);
         }
 
-        MessageBox.Show(this, $"Saved arrangement for '{_profileName}'.", "Multimon",
-            MessageBoxButton.OK, MessageBoxImage.Information);
+        RefreshActiveMarkers();
+        ShowInfo($"Saved arrangement for '{_profileName}'.");
     }
 
     private void NewFromCurrent_Click(object sender, RoutedEventArgs e)
@@ -527,7 +821,7 @@ public partial class ProfileEditorWindow : Window
             return;
 
         if (_manager.Exists(name) &&
-            MessageBox.Show(this, $"Profile '{name}' already exists. Overwrite it?", "Multimon",
+            System.Windows.MessageBox.Show(this, $"Profile '{name}' already exists. Overwrite it?", "Multimon",
                 MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
         {
             return;
@@ -549,11 +843,12 @@ public partial class ProfileEditorWindow : Window
         try
         {
             _manager.Rename(_profileName, newName);
+            _hotkeys.Refresh();
             LoadProfileList(newName);
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, ex.Message, "Multimon", MessageBoxButton.OK, MessageBoxImage.Warning);
+            System.Windows.MessageBox.Show(this, ex.Message, "Multimon", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 
@@ -562,15 +857,47 @@ public partial class ProfileEditorWindow : Window
         if (_profileName is null)
             return;
 
-        if (MessageBox.Show(this, $"Delete profile '{_profileName}'?", "Multimon",
+        if (System.Windows.MessageBox.Show(this, $"Delete profile '{_profileName}'?", "Multimon",
                 MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
         {
             return;
         }
 
         _manager.Delete(_profileName);
+        _hotkeys.Refresh();
         LoadProfileList();
     }
 
     private void Close_Click(object sender, RoutedEventArgs e) => Close();
+
+    // ---- helpers -----------------------------------------------------------
+
+    private void ShowInfo(string message) =>
+        System.Windows.MessageBox.Show(this, message, "Multimon", MessageBoxButton.OK, MessageBoxImage.Information);
+}
+
+/// <summary>Row shown in the profiles list; raises change notifications for live markers.</summary>
+public sealed class ProfileRow : INotifyPropertyChanged
+{
+    private bool _isActive;
+    private string? _hotkeyText;
+
+    public required string Name { get; init; }
+
+    public string? HotkeyText
+    {
+        get => _hotkeyText;
+        set { _hotkeyText = value; OnChanged(nameof(HotkeyText)); }
+    }
+
+    public bool IsActive
+    {
+        get => _isActive;
+        set { _isActive = value; OnChanged(nameof(IsActive)); }
+    }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    private void OnChanged(string property) =>
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(property));
 }

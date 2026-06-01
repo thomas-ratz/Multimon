@@ -24,18 +24,42 @@ public sealed class ProfileManager(
 
     public bool Exists(string name) => _store.Exists(name);
 
-    /// <summary>Applies the named profile's display configuration and, if set, its audio output.</summary>
+    /// <summary>
+    /// Applies the named profile's display configuration and then, if successful, its audio
+    /// output and HDR. Callers that need the audio/HDR step to lag the display change (so a
+    /// just-activated endpoint has time to come up) can instead call <see cref="ApplyDisplay"/>
+    /// followed by <see cref="ApplySecondary"/> on a delay.
+    /// </summary>
     public ApplyResult Apply(string name)
+    {
+        var result = ApplyDisplay(name);
+        if (result.Success)
+            ApplySecondary(name);
+        return result;
+    }
+
+    /// <summary>Applies only the named profile's display configuration.</summary>
+    public ApplyResult ApplyDisplay(string name)
     {
         var profile = _store.Load(name);
         if (profile is null)
             return ApplyResult.Fail($"Profile '{name}' does not exist.");
 
-        var result = _displayService.Apply(profile.Display);
+        return _displayService.Apply(profile.Display);
+    }
 
-        // Audio is opt-in and best-effort: a profile only switches it when configured, and an
-        // audio failure does not undo a successful display switch.
-        if (result.Success && profile.Audio?.OutputDeviceId is { Length: > 0 } deviceId && _audioService is not null)
+    /// <summary>
+    /// Applies the profile's opt-in audio output and HDR (both best-effort). Intended to run
+    /// shortly after the display is active, when a newly-enabled monitor's audio endpoint and
+    /// HDR capability have come up. A failure here never affects the display switch.
+    /// </summary>
+    public void ApplySecondary(string name)
+    {
+        var profile = _store.Load(name);
+        if (profile is null)
+            return;
+
+        if (profile.Audio?.OutputDeviceId is { Length: > 0 } deviceId && _audioService is not null)
         {
             try
             {
@@ -43,14 +67,12 @@ public sealed class ProfileManager(
             }
             catch
             {
-                // Leave the display result as-is; the audio device may have been unplugged.
+                // The audio device may still be coming up or have been unplugged.
             }
         }
 
-        if (result.Success && _hdrService is not null)
+        if (_hdrService is not null)
             ApplyHdr(profile.Display);
-
-        return result;
     }
 
     private void ApplyHdr(DisplaySetup display)
@@ -132,11 +154,28 @@ public sealed class ProfileManager(
         _store.Save(profile);
     }
 
-    /// <summary>Sets or clears the hotkey on an existing profile.</summary>
+    /// <summary>
+    /// Sets or clears the hotkey on an existing profile. A hotkey is unique across profiles:
+    /// assigning a combination already used elsewhere clears it from that other profile.
+    /// </summary>
     public void SetHotkey(string name, Hotkey? hotkey)
     {
         var profile = _store.Load(name)
             ?? throw new InvalidOperationException($"Profile '{name}' does not exist.");
+
+        if (hotkey is not null)
+        {
+            foreach (var other in _store.LoadAll())
+            {
+                if (!string.Equals(other.Name, name, StringComparison.OrdinalIgnoreCase)
+                    && other.Hotkey == hotkey)
+                {
+                    other.Hotkey = null;
+                    _store.Save(other);
+                }
+            }
+        }
+
         profile.Hotkey = hotkey;
         _store.Save(profile);
     }

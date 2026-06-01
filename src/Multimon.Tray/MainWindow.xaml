@@ -1,0 +1,177 @@
+<ui:FluentWindow x:Class="Multimon.Tray.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+        Title="Multimon"
+        Width="980" Height="640"
+        MinWidth="820" MinHeight="540"
+        WindowStartupLocation="CenterScreen"
+        ExtendsContentIntoTitleBar="True"
+        WindowBackdropType="Mica"
+        WindowCornerPreference="Round"
+        PreviewKeyDown="Window_PreviewKeyDown">
+
+    <ui:FluentWindow.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVis" />
+        <Style TargetType="TextBlock" x:Key="FieldLabel">
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+            <Setter Property="Margin" Value="0,10,0,3" />
+            <Setter Property="FontSize" Value="12" />
+        </Style>
+    </ui:FluentWindow.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <ui:TitleBar Grid.Row="0" Title="Multimon" />
+
+        <Grid Grid.Row="1" Margin="16,4,16,16">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="250" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="280" />
+            </Grid.ColumnDefinitions>
+
+            <!-- Profiles pane -->
+            <DockPanel Grid.Column="0" Margin="0,0,14,0">
+                <ui:TextBlock DockPanel.Dock="Top" Text="Profiles" FontTypography="BodyStrong" Margin="0,0,0,8" />
+
+                <StackPanel DockPanel.Dock="Bottom">
+                    <ui:Button x:Name="ApplyButton" Content="Apply profile" Icon="{ui:SymbolIcon Play24}"
+                               Appearance="Primary" HorizontalAlignment="Stretch" Margin="0,8,0,0"
+                               Click="Apply_Click" IsEnabled="False" />
+
+                    <ui:TextBlock Text="Hotkey" Style="{StaticResource FieldLabel}" />
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Border Grid.Column="0" Padding="8,5" CornerRadius="4" VerticalAlignment="Center"
+                                Background="{DynamicResource ControlFillColorDefaultBrush}"
+                                BorderBrush="{DynamicResource ControlElevationBorderBrush}" BorderThickness="1">
+                            <TextBlock x:Name="HotkeyText" Text="—" TextTrimming="CharacterEllipsis" />
+                        </Border>
+                        <ui:Button Grid.Column="1" x:Name="HotkeyRecordButton" Content="Set" Margin="6,0,0,0"
+                                   Click="RecordHotkey_Click" IsEnabled="False" />
+                        <ui:Button Grid.Column="2" x:Name="HotkeyClearButton" Icon="{ui:SymbolIcon Dismiss24}"
+                                   Margin="6,0,0,0" Click="ClearHotkey_Click" IsEnabled="False" ToolTip="Clear hotkey" />
+                    </Grid>
+
+                    <ui:TextBlock Text="Audio output (this profile)" Style="{StaticResource FieldLabel}" />
+                    <ComboBox x:Name="ProfileAudio" IsEnabled="False" HorizontalAlignment="Stretch"
+                              SelectionChanged="Audio_SelectionChanged" />
+
+                    <Grid Margin="0,12,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <ui:Button Grid.Column="0" x:Name="RenameButton" Content="Rename" HorizontalAlignment="Stretch"
+                                   Margin="0,0,4,0" Click="RenameProfile_Click" IsEnabled="False" />
+                        <ui:Button Grid.Column="1" x:Name="DeleteButton" Content="Delete" HorizontalAlignment="Stretch"
+                                   Margin="4,0,0,0" Click="DeleteProfile_Click" IsEnabled="False" />
+                    </Grid>
+                    <ui:Button Content="New from current…" Icon="{ui:SymbolIcon Add24}" HorizontalAlignment="Stretch"
+                               Margin="0,6,0,0" Click="NewFromCurrent_Click" />
+                </StackPanel>
+
+                <ListBox x:Name="ProfileList" SelectionChanged="ProfileList_SelectionChanged" Margin="0,0,0,4"
+                         BorderBrush="{DynamicResource ControlElevationBorderBrush}" BorderThickness="1">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Ellipse Grid.Column="0" Width="8" Height="8" Margin="0,0,8,0" VerticalAlignment="Center"
+                                         Fill="{DynamicResource AccentFillColorDefaultBrush}"
+                                         Visibility="{Binding IsActive, Converter={StaticResource BoolToVis}}"
+                                         ToolTip="Currently active" />
+                                <TextBlock Grid.Column="1" Text="{Binding Name}" VerticalAlignment="Center"
+                                           TextTrimming="CharacterEllipsis" />
+                                <TextBlock Grid.Column="2" Text="{Binding HotkeyText}" VerticalAlignment="Center"
+                                           Margin="8,0,0,0" FontSize="11"
+                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                            </Grid>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </DockPanel>
+
+            <!-- Arrangement canvas -->
+            <DockPanel Grid.Column="1">
+                <ui:TextBlock DockPanel.Dock="Top" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                              Margin="2,0,0,8" Text="Arrangement — drag displays to rearrange them" />
+                <Border Background="{DynamicResource ControlFillColorDefaultBrush}"
+                        BorderBrush="{DynamicResource ControlElevationBorderBrush}" BorderThickness="1" CornerRadius="8">
+                    <Canvas x:Name="ArrangeCanvas" ClipToBounds="True" Background="Transparent"
+                            SizeChanged="ArrangeCanvas_SizeChanged" />
+                </Border>
+            </DockPanel>
+
+            <!-- Selected display pane -->
+            <DockPanel Grid.Column="2" Margin="14,0,0,0">
+                <ui:TextBlock DockPanel.Dock="Top" Text="Selected display" FontTypography="BodyStrong" Margin="0,0,0,8" />
+                <StackPanel DockPanel.Dock="Bottom">
+                    <ui:Button x:Name="SaveButton" Content="Save arrangement" Icon="{ui:SymbolIcon Save24}"
+                               Appearance="Primary" HorizontalAlignment="Stretch" Margin="0,10,0,0"
+                               Click="Save_Click" IsEnabled="False" />
+                    <ui:Button Content="Close to tray" HorizontalAlignment="Stretch" Margin="0,6,0,0" Click="Close_Click" />
+                </StackPanel>
+
+                <StackPanel x:Name="PropertiesPanel" IsEnabled="False">
+                    <ui:TextBlock Text="Name" Style="{StaticResource FieldLabel}" />
+                    <TextBlock x:Name="PropName" Text="—" TextWrapping="Wrap" />
+
+                    <ui:TextBlock Text="Resolution" Style="{StaticResource FieldLabel}" />
+                    <ComboBox x:Name="PropResolution" HorizontalAlignment="Stretch" SelectionChanged="Resolution_SelectionChanged" />
+
+                    <ui:TextBlock Text="Refresh rate (Hz)" Style="{StaticResource FieldLabel}" />
+                    <ComboBox x:Name="PropRefresh" HorizontalAlignment="Stretch" SelectionChanged="Refresh_SelectionChanged" />
+
+                    <ui:TextBlock Text="Position (X, Y)" Style="{StaticResource FieldLabel}" />
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <ui:NumberBox Grid.Column="0" x:Name="PropX" Margin="0,0,4,0" ClearButtonEnabled="False"
+                                      MaxDecimalPlaces="0" SpinButtonPlacementMode="Hidden" ValueChanged="Position_ValueChanged" />
+                        <ui:NumberBox Grid.Column="1" x:Name="PropY" Margin="4,0,0,0" ClearButtonEnabled="False"
+                                      MaxDecimalPlaces="0" SpinButtonPlacementMode="Hidden" ValueChanged="Position_ValueChanged" />
+                    </Grid>
+
+                    <ui:TextBlock Text="HDR" Style="{StaticResource FieldLabel}" />
+                    <ComboBox x:Name="PropHdr" HorizontalAlignment="Stretch" SelectionChanged="Hdr_SelectionChanged" />
+
+                    <CheckBox x:Name="PropEnabled" Content="Enabled in this profile" Margin="0,16,0,0"
+                              Checked="Enabled_Changed" Unchecked="Enabled_Changed" />
+                    <ui:Button x:Name="PrimaryButton" Content="Set as primary" HorizontalAlignment="Stretch"
+                               Margin="0,10,0,0" Click="SetPrimary_Click" />
+                </StackPanel>
+            </DockPanel>
+        </Grid>
+
+        <!-- Empty state / onboarding -->
+        <Border x:Name="EmptyState" Grid.Row="1" Background="{DynamicResource ApplicationBackgroundBrush}"
+                Visibility="Collapsed">
+            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="420">
+                <ui:SymbolIcon Symbol="Desktop24" FontSize="48" HorizontalAlignment="Center"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                <ui:TextBlock Text="Welcome to Multimon" FontTypography="Title" HorizontalAlignment="Center" Margin="0,16,0,0" />
+                <ui:TextBlock TextAlignment="Center" TextWrapping="Wrap" Margin="0,8,0,0"
+                              Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                              Text="Save your current monitor layout as your first profile. Then switch to it any time from the tray, a hotkey, or right here. Closing this window keeps Multimon running in the tray." />
+                <ui:Button Content="Save my current layout" Icon="{ui:SymbolIcon Save24}" Appearance="Primary"
+                           HorizontalAlignment="Center" Margin="0,20,0,0" Click="NewFromCurrent_Click" />
+            </StackPanel>
+        </Border>
+    </Grid>
+</ui:FluentWindow>
