@@ -1,67 +1,70 @@
 # Multimon
 
-A Windows tool for saving and instantly switching between multi-monitor layouts.
-A clean, from-scratch successor to the SourceForge *MonitorSwitcher* project.
+Save your multi-monitor layouts and switch between them instantly — from a hotkey, the tray, or the command line. Free, fast, and out of your way.
 
-**Features**
+## Why this exists
 
-- Save and apply multi-monitor profiles (display layout restored via the Windows CCD API).
-- Visual profile editor — Windows-style canvas: drag to rearrange, enable/disable displays,
-  set the primary, and choose resolution, refresh rate, and HDR per display.
-- Per-profile audio output device switching.
-- Global hotkeys per profile, system-tray app, run-at-startup, "turn off all monitors".
-- Headless CLI (`multimon --apply "Gaming"`) for scripts and automation.
+I wanted to play on my TV from the couch without it being a whole production every time. I was holding out for a Steam Deck and honestly got tired of waiting — so instead of a handheld I just built the thing I actually wanted: a quick, no-hassle way to flip my PC over to the TV (right resolution, right audio, HDR on) and back to my desk setup, in one click or one key.
 
-## Projects
+That's the whole idea. It's not trying to be a giant window-management suite — it does the practical 90% that most people with a few monitors actually use, and it does it lightly.
 
-| Project | What it is |
-|---|---|
-| `src/Multimon.Core` | Pure domain: profile model, service interfaces, `ProfileManager`. No Windows/UI deps. |
-| `src/Multimon.Platform.Windows` | Windows implementations: CCD display interop (ported, MPL), mode/HDR queries, audio (Core Audio + IPolicyConfig), JSON store, hotkeys, startup, monitor power. |
-| `src/Multimon.Tray` | WPF resident tray app: menu, dialogs, global hotkeys. The interactive front end. |
-| `src/Multimon.Cli` | Headless `multimon` executable for scripts/automation. No WPF loaded. |
-| `tests/Multimon.Core.Tests` | xUnit tests for the domain, JSON store, and interop mapping. |
+## What it does
 
-The hot path (hotkey or CLI → switch displays) only ever touches the engine, never WPF.
+- **Visual layout editor** — drag your displays to arrange them, set resolution, refresh rate, primary, and HDR. Tiles snap so things line up.
+- **Profiles** — save a layout ("Desk", "TV", "Just the ultrawide") and apply it anytime.
+- **Global hotkeys** — bind a profile to a key combo and switch even mid-game. Each combo belongs to one profile.
+- **Audio per profile** — optionally switch your default sound device when a profile applies (handy for HDMI/TV audio). It even lists devices that are currently off, so you can pick them ahead of time.
+- **HDR per profile** — turn HDR on/off as part of a profile.
+- **Safe apply** — after a switch you get a "keep these changes?" countdown that reverts on its own if a layout leaves you staring at a black screen.
+- **Turn off monitors** — quick "all monitors off" from the tray.
+- **Lives in the tray** — closing the window just hides it; the switch path never loads the UI, so it stays light.
+- **CLI** — apply/save/list profiles from scripts, Task Scheduler, or a Stream Deck.
 
-## Build & test
+## Install
 
-```pwsh
+Grab the latest build from the [Releases page](https://github.com/thomas-ratz/Multimon/releases/latest), unzip, and run `Multimon.exe`. It's self-contained — no .NET install needed. Windows 10/11, 64-bit.
+
+The blue monitor icon shows up in the tray. Left- or right-click it for the menu, or open the main window to manage profiles.
+
+## Using it
+
+- **Save a layout:** open Multimon → **New from current** → name it.
+- **Switch:** click a profile in the tray, double-click it in the window, or hit its hotkey.
+- **Set a hotkey:** pick a profile, click **Set**, press the combo (needs a modifier). Recording pauses the global hotkeys so it won't accidentally fire one.
+- **Start with Windows:** toggle it in the tray menu. At login it starts hidden in the tray; launching it yourself opens the window.
+
+### Command line
+
+```
+multimon --apply  "TV"      apply a saved profile
+multimon --save   "Desk"    save the current layout as a profile
+multimon --delete "Old"     delete a profile
+multimon --list             list profiles
+multimon --print            print the current display config as JSON
+multimon --debug ...        add verbose output to any command
+```
+
+Profiles live as JSON under `%AppData%\Multimon\profiles`.
+
+## Build from source
+
+Needs the .NET 8 SDK.
+
+```
 dotnet build Multimon.sln -c Debug
 dotnet test  Multimon.sln -c Debug
 ```
 
-Requires the .NET 8 SDK.
+The tray app is `src/Multimon.Tray` (`Multimon.exe`); the CLI is `src/Multimon.Cli` (`multimon.exe`). The engine in `Multimon.Core` is pure and UI-free, so the hot path (switching displays) never loads WPF.
 
-## Run
-
-- **Tray app:** run `Multimon.exe` (from `src/Multimon.Tray/bin/...`). It lives in the
-  notification area; left- or right-click the icon for the menu.
-- **CLI:**
-
-  ```pwsh
-  multimon --save  "Gaming"   # save the current layout
-  multimon --apply "Gaming"   # restore it
-  multimon --list             # list saved profiles
-  multimon --print            # dump the current configuration as JSON
-  multimon --delete "Gaming"
-  ```
-
-Profiles are stored as JSON under `%AppData%\Multimon\profiles`.
-
-## Publish (self-contained single file)
-
-```pwsh
-dotnet publish src/Multimon.Tray -c Release -r win-x64 `
-  -p:PublishSingleFile=true -p:SelfContained=true -p:PublishReadyToRun=true
-dotnet publish src/Multimon.Cli  -c Release -r win-x64 `
-  -p:PublishSingleFile=true -p:SelfContained=true -p:PublishReadyToRun=true
-```
+Heads up: the tray app locks its DLLs while running, so kill `Multimon.exe` before rebuilding.
 
 ## Licensing
 
-Most of the code is original to Multimon. The CCD display-interop and adapter-id matching
-files (`src/Multimon.Platform.Windows/Interop/CcdInterop.cs` and the matching logic in
-`WindowsDisplayProfileService.cs`) are ported from MonitorSwitcher and remain under the
-**Mozilla Public License 2.0** (see the headers in those files). Original CCD wrapper by
-Erti-Chris Eelmaa; MonitorSwitcher by Martin Krämer.
+Most of Multimon is MIT (see [LICENSE](LICENSE)) — do what you like with it.
+
+The Windows display-config interop (`src/Multimon.Platform.Windows/Interop/CcdInterop.cs`) and the adapter-id matching logic in `WindowsDisplayProfileService.cs` are ported from the MonitorSwitcher project and stay under the **Mozilla Public License 2.0** — those files keep their MPL headers. MPL is per-file, so the rest of the project is unaffected. Original CCD wrapper by Erti-Chris Eelmaa; MonitorSwitcher by Martin Krämer.
+
+## Support
+
+Multimon is free and always will be. If it saved you the cost of a heavier display tool and you feel like saying thanks, you can [buy me a coffee](https://ko-fi.com/) — totally optional, much appreciated.
